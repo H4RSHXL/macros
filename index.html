@@ -90,6 +90,15 @@ button:disabled{opacity:.55;cursor:default}
       <div><label for="gf">Fat g</label><input id="gf" type="number" inputmode="numeric"></div>
     </div>
   </details>
+  <details class="card">
+    <summary>Backup</summary>
+    <div class="muted" style="margin:10px 0">Your log lives only on this device. Export a copy now and then.</div>
+    <div class="qrow">
+      <button id="export" style="flex:1">Export backup</button>
+      <button id="importbtn" style="flex:1">Import backup</button>
+      <input id="importfile" type="file" accept=".json,application/json" hidden>
+    </div>
+  </details>
   <div class="muted" id="status" style="text-align:center"></div>
 </main>
 
@@ -293,6 +302,40 @@ $("photo").onchange = async e => {
   if(g && g !== "timeout" && g.kcal) { goals = {kcal:g.kcal,p:g.p,c:g.c,f:g.f}; fillGoals(); }
   loadDay();
 })();
+/* backup: export / import everything stored on this device */
+$("export").onclick = async () => {
+  const data = {};
+  try{ for(let i=0;i<localStorage.length;i++){ const k=localStorage.key(i); if(k.startsWith("macro:")) data[k]=localStorage.getItem(k); } }catch(e){}
+  const n = Object.keys(data).length;
+  if(!n){ $("status").textContent = "Nothing to export yet."; return; }
+  const blob = new Blob([JSON.stringify({app:"macro-tracker",version:1,exported:new Date().toISOString(),data},null,1)],{type:"application/json"});
+  const name = "macro-backup-" + key(new Date()).slice(2) + ".json";
+  const file = new File([blob], name, {type:"application/json"});
+  try{
+    if(navigator.canShare && navigator.canShare({files:[file]})){ await navigator.share({files:[file], title:"Macro backup"}); $("status").textContent = "Backup shared."; return; }
+  }catch(e){ if(e && e.name === "AbortError") return; }
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  $("status").textContent = "Backup saved (" + n + " items).";
+};
+$("importbtn").onclick = () => $("importfile").click();
+$("importfile").onchange = async e => {
+  const file = e.target.files[0]; e.target.value = "";
+  if(!file) return;
+  try{
+    if(file.size > 5e6) throw 0;
+    const obj = JSON.parse(await file.text());
+    if(!obj || obj.app !== "macro-tracker" || typeof obj.data !== "object") throw 0;
+    const items = Object.entries(obj.data).filter(([k,v]) => k.startsWith("macro:") && typeof v === "string");
+    items.forEach(([k,v]) => JSON.parse(v));
+    if(!items.length) throw 0;
+    if(!confirm("Import " + items.length + " items? Days in this file replace the same days on this device.")) return;
+    items.forEach(([k,v]) => localStorage.setItem(k, v));
+    $("status").textContent = "Imported. Reloading…";
+    setTimeout(() => location.reload(), 600);
+  }catch(err){ $("status").textContent = "That doesn’t look like a macro backup file."; }
+};
+
 if("serviceWorker" in navigator){ window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(()=>{})); }
 </script>
 </body>
